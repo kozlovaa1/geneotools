@@ -4,7 +4,7 @@ import { readAtdbDateValue } from '../dates';
 import type { SqlJsDatabase } from '../dbTypes';
 import type { FieldRule } from '../mappingTypes';
 import type { AtdbSchemaContext } from '../schemaContext';
-import { tableExists } from '../sqlHelpers';
+import { readPlaceLinkIds, tableExists } from '../sqlHelpers';
 
 interface PersonStringRules {
   firstName: FieldRule | null;
@@ -33,13 +33,13 @@ function readLifeEvents(
   hasLinks: boolean,
 ): void {
   if (!hasEventDetails) return;
-  const events = db.prepare('SELECT e_id, er_id FROM EventDetails WHERE p_id = ?');
+  const events = db.prepare(`
+    SELECT d.e_id, d.er_id, e.et_id
+    FROM EventDetails d JOIN Events e ON e.id = d.e_id
+    WHERE d.p_id = ? ORDER BY d.id
+  `);
   const eventDateField = context.resolveFieldRule('eventDate', 'read');
   const eventPlaceField = context.resolveFieldRule('eventPlaceLink', 'read');
-  const eventPlaceFieldIds = [
-    eventPlaceField?.id,
-    context.resolveFieldRule('eventPlaceLinkAlternate', 'read')?.id,
-  ].filter((fieldId): fieldId is number => fieldId !== undefined);
   const eventTable = context.tableCode('events');
   const placeTable = context.tableCode('places');
   const primaryRoleIds = new Map<number, number>();
@@ -55,7 +55,7 @@ function readLifeEvents(
     const row = events.getAsObject();
     const eventId = row.e_id as number;
     const role = context.eventRoles.get(row.er_id as number);
-    if (!role || primaryRoleIds.get(role.eventTypeId) !== role.id) continue;
+    if (!role || role.eventTypeId !== row.et_id || primaryRoleIds.get(role.eventTypeId) !== role.id) continue;
 
     if (role.eventTypeId === EVENT_TYPE_IDS.birth) person.birthEventId ??= eventId;
     if (role.eventTypeId === EVENT_TYPE_IDS.death) person.deathEventId ??= eventId;
@@ -77,21 +77,12 @@ function readLifeEvents(
       }
     }
 
-    if (hasLinks && eventPlaceFieldIds.length > 0) {
-      const fieldPlaceholders = eventPlaceFieldIds.map(() => '?').join(', ');
-      const placeStatement = db.prepare(
-        `SELECT vlink_id
-         FROM ValuesLinks
-         WHERE f_id IN (${fieldPlaceholders}) AND rec_table = ? AND rec_id = ? AND vlink_table = ?
-         ORDER BY CASE WHEN f_id = ? THEN 0 ELSE 1 END`,
-      );
-      placeStatement.bind([...eventPlaceFieldIds, eventTable, eventId, placeTable, eventPlaceField?.id ?? -1]);
-      if (placeStatement.step()) {
-        const placeId = placeStatement.getAsObject().vlink_id as number;
+    if (hasLinks && eventPlaceField) {
+      const placeId = readPlaceLinkIds(db, eventPlaceField.id, eventTable, eventId, placeTable)[0];
+      if (placeId !== undefined) {
         if (role.eventTypeId === EVENT_TYPE_IDS.birth) person.birthPlaceId ??= placeId;
         if (role.eventTypeId === EVENT_TYPE_IDS.death) person.deathPlaceId ??= placeId;
       }
-      placeStatement.free();
     }
   }
   events.free();
@@ -101,38 +92,33 @@ function readParents(
   db: SqlJsDatabase,
   context: AtdbSchemaContext,
   person: Person,
-  hasEventDetails: boolean,
 ): void {
-  if (!hasEventDetails) return;
-  const bornRole = context.resolveMappedEventRole('bornPerson');
+  const eventId = person.birthEventId;
+  if (eventId === undefined) return;
   const fatherRole = context.resolveMappedEventRole('father');
   const motherRole = context.resolveMappedEventRole('mother');
-  if (!bornRole || !fatherRole || !motherRole) return;
+  if (!fatherRole || !motherRole) return;
 
-  context.logger({ level: 'DEBUG', code: 'parents.roles.catalog-resolved', details: { roleCount: 3 } });
-  const birthEvent = db.prepare('SELECT e_id FROM EventDetails WHERE p_id = ? AND er_id = ? LIMIT 1');
-  birthEvent.bind([person.id, bornRole.id]);
-  if (birthEvent.step()) {
-    const eventId = birthEvent.getAsObject().e_id as number;
-    const parents = db.prepare('SELECT p_id, er_id FROM EventDetails WHERE e_id = ? AND er_id IN (?, ?)');
-    parents.bind([eventId, fatherRole.id, motherRole.id]);
-    while (parents.step()) {
-      const row = parents.getAsObject();
-      if (row.er_id === fatherRole.id) person.fatherId = row.p_id as number;
-      if (row.er_id === motherRole.id) person.motherId = row.p_id as number;
-    }
-    parents.free();
+  const parents = db.prepare('SELECT p_id, er_id FROM EventDetails WHERE e_id = ? AND er_id IN (?, ?)');
+  parents.bind([eventId, fatherRole.id, motherRole.id]);
+  while (parents.step()) {
+    const row = parents.getAsObject();
+    if (row.er_id === fatherRole.id) person.fatherId = row.p_id as number;
+    if (row.er_id === motherRole.id) person.motherId = row.p_id as number;
   }
-  birthEvent.free();
+  if (person.fatherId !== undefined || person.motherId !== undefined) person.parentEventId = eventId;
+  parents.free();
 }
 
 export function readPersons(db: SqlJsDatabase, context: AtdbSchemaContext): Person[] {
   const persons: Person[] = [];
   const personTable = context.tableCode('persons');
   const hasValuesStr = tableExists(db, 'ValuesStr');
-  const hasEventDetails = tableExists(db, 'EventDetails');
+  const hasEventDetails = tableExists(db, 'EventDetails') && tableExists(db, 'Events');
   const hasDates = tableExists(db, 'ValuesDates');
   const hasLinks = tableExists(db, 'ValuesLinks');
+  const residence = context.resolveFieldRule('personResidencePlaceLink', 'read');
+  const placeTable = context.tableCode('places');
   const stringRules: PersonStringRules = {
     firstName: context.resolveFieldRule('personFirstName', 'read'),
     lastName: context.resolveFieldRule('personLastName', 'read'),
@@ -162,7 +148,11 @@ export function readPersons(db: SqlJsDatabase, context: AtdbSchemaContext): Pers
         strings.free();
       }
       readLifeEvents(db, context, person, hasEventDetails, hasDates, hasLinks);
-      readParents(db, context, person, hasEventDetails);
+      if (hasLinks && residence) {
+        const ids = readPlaceLinkIds(db, residence.id, personTable, person.id, placeTable);
+        if (ids.length > 0) person.residences = [...new Set(ids)].map((placeId) => ({ placeId }));
+      }
+      readParents(db, context, person);
       persons.push(person);
     }
     statement.free();

@@ -5,7 +5,7 @@ import type { AtdbEntity, ValuesTable } from './mappingTypes';
 import { EVENT_TYPE_IDS } from './constants';
 import type { SqlJsDatabase, SqlValue } from './dbTypes';
 import type { AtdbSchemaContext } from './schemaContext';
-import { tableExists } from './sqlHelpers';
+import { findEventForRole, tableExists } from './sqlHelpers';
 import {
   type AtdbBuildIssue,
   type AtdbBuildOptions,
@@ -230,14 +230,6 @@ function hasRequiredLifeEventDateTables(db: SqlJsDatabase): boolean {
   return tableExists(db, 'Events') && tableExists(db, 'EventDetails') && tableExists(db, 'EventRoles') && tableExists(db, 'ValuesDates');
 }
 
-function findLifeEvent(db: SqlJsDatabase, personId: number, eventRoleId: number): number | null {
-  const value = db.exec(
-    'SELECT e_id FROM EventDetails WHERE p_id = ? AND er_id = ? LIMIT 1',
-    [personId, eventRoleId],
-  )[0]?.values[0]?.[0];
-  return typeof value === 'number' ? value : null;
-}
-
 function resolveLifeEventId(
   db: SqlJsDatabase,
   context: AtdbSchemaContext,
@@ -250,7 +242,7 @@ function resolveLifeEventId(
       ? context.resolveMappedEventRole('bornPerson')
       : context.resolvePrimaryEventRole(eventTypeId);
   if (!role) return null;
-  return findLifeEvent(db, personId, role.id);
+  return findEventForRole(db, personId, role);
 }
 
 function validateFieldValue(

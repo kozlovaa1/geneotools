@@ -59,6 +59,7 @@ function createSyntheticDatabase(SQL, roleIds) {
   insertRows(db, 'INSERT INTO EventTypes (id, ord) VALUES (?, ?)', [
     [eventTypes.birth.id, 1],
     [eventTypes.death.id, 2],
+    [eventTypes.immigration.id, 3],
   ]);
   insertRows(db, 'INSERT INTO EventRoles (id, et_id, maxcount, ord, roletype, ismain) VALUES (?, ?, ?, ?, ?, ?)', [
     [roleIds.born, eventTypes.birth.id, 1, 1, 1, 1],
@@ -71,7 +72,8 @@ function createSyntheticDatabase(SQL, roleIds) {
   insertRows(db, 'INSERT INTO Fields (id, tablecode, datatype, area, defval, noautofill, et_id, et_ord) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
     [fields.eventDate.id, tableCodes.events.code, fields.eventDate.datatype, null, null, null, eventTypes.birth.id, 1],
     [fields.eventPlaceLink.id, tableCodes.events.code, fields.eventPlaceLink.datatype, null, null, null, eventTypes.birth.id, 1],
-    [fields.eventPlaceLinkAlternate.id, tableCodes.events.code, fields.eventPlaceLinkAlternate.datatype, null, null, null, eventTypes.birth.id, 2],
+    [fields.eventOriginPlaceLink.id, tableCodes.events.code, fields.eventOriginPlaceLink.datatype, null, null, null, eventTypes.immigration.id, 2],
+    [fields.personResidencePlaceLink.id, tableCodes.persons.code, fields.personResidencePlaceLink.datatype, null, null, null, null, null],
     [fields.placeName.id, tableCodes.places.code, fields.placeName.datatype, null, null, null, null, null],
     [fields.placeNamingDate.id, tableCodes.places.code, fields.placeNamingDate.datatype, null, null, null, null, null],
     [fields.personBirthLastName.id, tableCodes.persons.code, fields.personBirthLastName.datatype, null, null, null, null, null],
@@ -90,11 +92,17 @@ function createSyntheticDatabase(SQL, roleIds) {
   insertRows(db, 'INSERT INTO Families (id, color) VALUES (?, ?)', [[90, 3]]);
   insertRows(db, 'INSERT INTO Places (id, parent_id) VALUES (?, ?)', [[100, null], [200, 100]]);
   insertRows(db, 'INSERT INTO Events (id, et_id) VALUES (?, ?)', [
+    [500, eventTypes.immigration.id],
     [1000, eventTypes.birth.id],
     [2000, eventTypes.death.id],
     [3000, eventTypes.birth.id],
+    [4000, eventTypes.immigration.id],
   ]);
   insertRows(db, 'INSERT INTO EventDetails (id, p_id, e_id, er_id, e_ord, p_ord) VALUES (?, ?, ?, ?, ?, ?)', [
+    [-4, 10, 500, roleIds.born, 1, 1],
+    [-3, 60, 500, roleIds.father, 1, 2],
+    [-2, 40, 4000, roleIds.born, 1, 1],
+    [-1, 50, 4000, roleIds.deceased, 1, 2],
     [1, 10, 1000, roleIds.born, 1, 1],
     [2, 20, 1000, roleIds.father, 1, 2],
     [3, 30, 1000, roleIds.mother, 1, 3],
@@ -107,10 +115,16 @@ function createSyntheticDatabase(SQL, roleIds) {
     [2, fields.eventDate.id, tableCodes.events.code, 2000, 1950, 0, 0, null, null, null, null, null, 0, null, null, null, null, null, null, null, null],
     [3, fields.placeNamingDate.id, tableCodes.places.code, 100, 1800, 0, 0, null, null, null, null, null, 0, null, null, null, null, null, null, null, null],
     [4, fields.eventDate.id, tableCodes.events.code, 3000, null, null, null, null, null, null, null, null, 3, null, null, null, null, null, null, null, null],
+    [5, fields.eventDate.id, tableCodes.events.code, 500, 1805, 0, 0, null, null, null, null, null, 0, null, null, null, null, null, null, null, null],
   ]);
   insertRows(db, 'INSERT INTO ValuesLinks (id, f_id, rec_table, rec_id, vlink_table, vlink_id) VALUES (?, ?, ?, ?, ?, ?)', [
     [1, fields.eventPlaceLink.id, tableCodes.events.code, 1000, tableCodes.places.code, 100],
     [2, fields.eventPlaceLink.id, tableCodes.events.code, 2000, tableCodes.places.code, 200],
+    [3, fields.eventOriginPlaceLink.id, tableCodes.events.code, 3000, tableCodes.places.code, 200],
+    [4, fields.eventOriginPlaceLink.id, tableCodes.events.code, 4000, tableCodes.places.code, 100],
+    [5, fields.eventPlaceLink.id, tableCodes.events.code, 4000, tableCodes.places.code, 200],
+    [6, fields.personResidencePlaceLink.id, tableCodes.persons.code, 50, tableCodes.places.code, 200],
+    [7, fields.eventPlaceLink.id, tableCodes.events.code, 500, tableCodes.places.code, 200],
   ]);
   insertRows(db, 'INSERT INTO ValuesStr (id, f_id, rec_table, rec_id, vstr) VALUES (?, ?, ?, ?, ?)', [
     [1, fields.placeName.id, tableCodes.places.code, 100, 'SyntheticBirthPlace'],
@@ -136,6 +150,7 @@ function assertParsedContract(parsed, diagnostics) {
   const nonSimpleDatePerson = findById(parsed.persons, 60);
   const birthEvent = findById(parsed.events, 1000);
   const deathEvent = findById(parsed.events, 2000);
+  const immigration = findById(parsed.events, 4000);
   const birthPlace = findById(parsed.places, 100);
   const deathPlace = findById(parsed.places, 200);
 
@@ -143,12 +158,17 @@ function assertParsedContract(parsed, diagnostics) {
   assert.equal(child.motherId, 30, 'mother role mismatch');
   assert.equal(child.birthLastName, 'SyntheticBirthLine', 'birth last name mismatch');
   assert.equal(child.birthEventId, 1000, 'birth event id mismatch');
+  assert.equal(child.parentEventId, 1000, 'parent event id mismatch');
   assert.equal(deceased.deathEventId, 2000, 'death event id mismatch');
   assert.equal(child.birthDate, '1901-02-03', 'birth date mismatch');
   assert.equal(child.birthDateInfo?.isSimple, true, 'birth date null secondary metadata mismatch');
   assert.equal(child.birthPlaceId, 100, 'birth place mismatch');
   assert.equal(secondary.birthDate, undefined, 'secondary participant date mismatch');
   assert.equal(secondary.birthPlaceId, undefined, 'secondary participant place mismatch');
+  assert.equal(secondary.birthEventId, undefined, 'role from a different event type was used as evidence');
+  assert.equal(findById(parsed.events, 500).participants, undefined, 'incompatible roles appeared in the event');
+  assert.ok(diagnostics.some(({ code, details }) => code === 'events.roles.type-mismatch' && details?.count === 4),
+    'incompatible roles were not counted');
   assert.equal(deceased.deathDate, '1950-00-00', 'death date mismatch');
   assert.equal(deceased.deathDateInfo?.isSimple, true, 'death date null secondary metadata mismatch');
   assert.equal(deceased.deathPlaceId, 200, 'death place mismatch');
@@ -156,11 +176,18 @@ function assertParsedContract(parsed, diagnostics) {
   assert.equal(nonSimpleDatePerson.birthDate, undefined, 'non-simple date value mismatch');
   assert.equal(nonSimpleDatePerson.birthDateInfo?.isSimple, false, 'non-simple date metadata mismatch');
   assert.deepEqual(birthEvent.personIds, [10, 20, 30, 40], 'birth participants mismatch');
+  assert.deepEqual(birthEvent.participants.map(({ isMain }) => isMain), [true, false, false, false], 'main role flags mismatch');
   assert.equal(birthEvent.date, '1901-02-03', 'event birth date mismatch');
   assert.equal(birthEvent.placeId, 100, 'event birth place id mismatch');
   assert.equal(birthEvent.place, 'SyntheticBirthPlace (1800-00-00)', 'event birth place mismatch');
   assert.equal(deathEvent.date, '1950-00-00', 'event death date mismatch');
   assert.equal(deathEvent.placeId, 200, 'event death place id mismatch');
+  assert.equal(immigration.placeId, 200, 'immigration destination mismatch');
+  assert.equal(immigration.originPlaceId, 100, 'immigration origin mismatch');
+  assert.equal(findById(parsed.events, 3000).originPlaceId, undefined, 'origin escaped its event type');
+  assert.equal(nonSimpleDatePerson.birthPlaceId, undefined, 'origin was incorrectly treated as a birth place');
+  assert.deepEqual(deceased.residences, [{ placeId: 200, place: 'SyntheticDeathPlace, SyntheticBirthPlace (1800-00-00)' }],
+    'person residence was not parsed');
   assert.equal(deathEvent.place, 'SyntheticDeathPlace, SyntheticBirthPlace (1800-00-00)', 'event death place mismatch');
   assert.equal(birthPlace.placeNamingDate, '1800-00-00', 'place naming date mismatch');
   assert.equal(birthPlace.placeNamingDateInfo?.isSimple, true, 'place naming date null secondary metadata mismatch');
@@ -195,6 +222,7 @@ try {
   safeLog('status: start');
   harness.compileLib();
   const { parseAtdb } = harness.requireCompiled('lib/sqlProcessor.js');
+  const { createAtdbQueries } = harness.requireCompiled('lib/atdbQueries.js');
   const SQL = await initSqlJs({ locateFile: (file) => path.join(projectRoot, 'node_modules/sql.js/dist', file) });
 
   const primary = await parseSynthetic(SQL, parseAtdb, {
@@ -214,6 +242,24 @@ try {
     deceased: 7005,
   });
   runScenario('remapped-role-ids', () => assertParsedContract(remapped.parsed, remapped.diagnostics));
+
+  runScenario('mcp-queries', () => {
+    const queries = createAtdbQueries(remapped.parsed);
+    const found = queries.searchPeople({ name: 'syntheticbirthline SYNTHETICCHILD', year: 1901, place: 'SyntheticBirthPlace', limit: 5 });
+    assert.deepEqual(found.people.map(({ id }) => id), [10], 'combined query did not find the expected person');
+    assert.equal(queries.searchPeople({ year: 1902, limit: 5 }).total, 0, 'birth year did not filter the results');
+    const card = queries.getPerson(40, 0, 1);
+    assert.equal(card.events[0].roles[0].roleId, 7004, 'event role ID did not follow the catalog');
+    assert.equal(card.events[0].roles[0].isMain, false, 'secondary participant was marked as main');
+    assert.equal(queries.getPerson(40, 1, 1).events.length, 0, 'event pagination did not advance');
+    assert.deepEqual(queries.findRelationship(20, 30).steps, [
+      { fromId: 20, toId: 10, relationship: 'child', eventId: 1000 },
+      { fromId: 10, toId: 30, relationship: 'mother', eventId: 1000 },
+    ], 'parent chain did not retain event IDs');
+    assert.equal(queries.findRelationship(20, 40).found, false, 'unrelated event participant was treated as family');
+    assert.equal(queries.findRelationship(10, 60).found, false, 'incompatible role created a false parent');
+    assert.equal(queries.findRelationship(10, 10).steps.length, 0, 'identity path was not empty');
+  });
 
   safeLog(`counts: persons=${primary.parsed.persons.length},events=${primary.parsed.events.length},places=${primary.parsed.places.length}`);
   safeLog('status: success');

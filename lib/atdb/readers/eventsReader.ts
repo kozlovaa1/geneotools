@@ -1,8 +1,9 @@
-import type { Event } from '../../types';
+import type { AtdbEventParticipant, Event } from '../../types';
+import { EVENT_TYPE_IDS } from '../constants';
 import { readAtdbDateValue } from '../dates';
 import type { SqlJsDatabase } from '../dbTypes';
 import type { AtdbSchemaContext } from '../schemaContext';
-import { tableExists } from '../sqlHelpers';
+import { readPlaceLinkIds, tableExists } from '../sqlHelpers';
 
 export function readEvents(db: SqlJsDatabase, context: AtdbSchemaContext): Event[] {
   const events: Event[] = [];
@@ -10,15 +11,11 @@ export function readEvents(db: SqlJsDatabase, context: AtdbSchemaContext): Event
   const placeTable = context.tableCode('places');
   const eventDateField = context.resolveFieldRule('eventDate', 'read');
   const eventPlaceField = context.resolveFieldRule('eventPlaceLink', 'read');
-  const eventPlaceFieldIds = [
-    eventPlaceField?.id,
-    context.resolveFieldRule('eventPlaceLinkAlternate', 'read')?.id,
-  ].filter((fieldId): fieldId is number => fieldId !== undefined);
-  const placeNameField = context.resolveFieldRule('placeName', 'read');
+  const originPlaceField = context.resolveFieldRule('eventOriginPlaceLink', 'read');
   const hasEventDetails = tableExists(db, 'EventDetails');
   const hasDates = tableExists(db, 'ValuesDates');
   const hasLinks = tableExists(db, 'ValuesLinks');
-  const hasStrings = tableExists(db, 'ValuesStr');
+  let mismatchedRoles = 0;
 
   try {
     const eventStmt = db.prepare('SELECT id, et_id FROM Events');
@@ -28,15 +25,30 @@ export function readEvents(db: SqlJsDatabase, context: AtdbSchemaContext): Event
       const event: Event = { id: eventId, eventType: `EventType${row.et_id as number}` };
 
       if (hasEventDetails) {
-        const participants = db.prepare('SELECT p_id FROM EventDetails WHERE e_id = ? ORDER BY p_ord');
-        participants.bind([eventId]);
-        const personIds: number[] = [];
-        while (participants.step()) {
-          const personId = participants.getAsObject().p_id;
-          if (typeof personId === 'number') personIds.push(personId);
+        const details = db.prepare('SELECT p_id, er_id FROM EventDetails WHERE e_id = ? ORDER BY p_ord');
+        details.bind([eventId]);
+        const participants: AtdbEventParticipant[] = [];
+        while (details.step()) {
+          const { p_id: personId, er_id: roleId } = details.getAsObject();
+          if (typeof personId !== 'number') continue;
+          const role = typeof roleId === 'number' ? context.eventRoles.get(roleId) : undefined;
+          if (role && role.eventTypeId !== row.et_id) {
+            mismatchedRoles++;
+            continue;
+          }
+          participants.push({
+            personId,
+            roleId: typeof roleId === 'number' ? roleId : undefined,
+            isMain: role?.isMain != null ? role.isMain === 1 : undefined,
+            roleType: role?.roleType,
+            roleOrder: role?.order,
+          });
         }
-        participants.free();
-        if (personIds.length > 0) event.personIds = personIds;
+        details.free();
+        if (participants.length > 0) {
+          event.participants = participants;
+          event.personIds = participants.map(({ personId }) => personId);
+        }
       }
 
       if (hasDates && eventDateField) {
@@ -50,31 +62,19 @@ export function readEvents(db: SqlJsDatabase, context: AtdbSchemaContext): Event
         event.dateInfo = dateValue ?? undefined;
       }
 
-      if (hasLinks && eventPlaceFieldIds.length > 0) {
-        const fieldPlaceholders = eventPlaceFieldIds.map(() => '?').join(', ');
-        const links = db.prepare(
-          `SELECT vlink_id
-           FROM ValuesLinks
-           WHERE f_id IN (${fieldPlaceholders}) AND rec_table = ? AND rec_id = ? AND vlink_table = ?
-           ORDER BY CASE WHEN f_id = ? THEN 0 ELSE 1 END`,
-        );
-        links.bind([...eventPlaceFieldIds, eventTable, eventId, placeTable, eventPlaceField?.id ?? -1]);
-        if (links.step()) {
-          const placeId = links.getAsObject().vlink_id as number;
-          event.placeId = placeId;
-          if (placeNameField && hasStrings) {
-            const placeName = db.prepare('SELECT vstr FROM ValuesStr WHERE f_id = ? AND rec_table = ? AND rec_id = ?');
-            placeName.bind([placeNameField.id, placeTable, placeId]);
-            if (placeName.step()) event.place = placeName.getAsObject().vstr as string;
-            placeName.free();
-          }
-        }
-        links.free();
+      if (hasLinks && eventPlaceField) {
+        event.placeId = readPlaceLinkIds(db, eventPlaceField.id, eventTable, eventId, placeTable)[0];
+      }
+      if (hasLinks && originPlaceField && row.et_id === EVENT_TYPE_IDS.immigration) {
+        event.originPlaceId = readPlaceLinkIds(db, originPlaceField.id, eventTable, eventId, placeTable)[0];
       }
 
       events.push(event);
     }
     eventStmt.free();
+    if (mismatchedRoles > 0) {
+      context.logger({ level: 'WARN', code: 'events.roles.type-mismatch', details: { count: mismatchedRoles } });
+    }
     context.logger({ level: 'DEBUG', code: 'events.read', details: { count: events.length, recTable: eventTable } });
   } catch {
     context.logger({ level: 'ERROR', code: 'events.read.failed' });

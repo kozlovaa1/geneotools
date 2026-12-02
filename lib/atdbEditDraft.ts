@@ -303,7 +303,7 @@ function normalizeAtdbDraftValue(field: AtdbFieldName, value: unknown): AtdbDraf
   return typeof value === 'string' ? value : undefined;
 }
 
-function getOriginalField(
+export function getOriginalField(
   data: ParsedAtdb,
   key: AtdbDraftFieldKey,
 ): OriginalFieldResult {

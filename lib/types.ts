@@ -41,11 +41,13 @@ export interface Person {
   deathPlace?: string;
   birthPlaceId?: number;
   deathPlaceId?: number;
+  residences?: { placeId: number; place?: string }[];
   birthEventId?: number;
   deathEventId?: number;
   notes?: string;
   fatherId?: number;
   motherId?: number;
+  parentEventId?: number;
   spouseIds?: number[];
   occupation?: string;
 }
@@ -65,14 +67,25 @@ export interface Family {
   color?: number;
 }
 
+export interface AtdbEventParticipant {
+  personId: number;
+  roleId?: number;
+  isMain?: boolean;
+  roleType?: number | null;
+  roleOrder?: number | null;
+}
+
 export interface Event {
   id: number;
   personIds?: number[];
+  participants?: AtdbEventParticipant[];
   eventType: string;
   date?: string;
   dateInfo?: AtdbDateValue;
   place?: string;
   placeId?: number;
+  originPlace?: string;
+  originPlaceId?: number;
   description?: string;
 }
 
@@ -92,6 +105,7 @@ export interface ParsedAtdb {
   families: Family[];
   events: Event[];
   places: Place[];
+  documentPlaceLinks?: { documentId: number; placeId: number }[];
   metadata: {
     version?: number;
     guid?: string;

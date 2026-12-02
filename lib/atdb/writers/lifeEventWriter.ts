@@ -4,20 +4,11 @@ import { splitAtdbDate } from '../dates';
 import type { SqlJsDatabase } from '../dbTypes';
 import type { AtdbChangeSet } from '../rebuildContract';
 import type { AtdbSchemaContext } from '../schemaContext';
-import { tableExists } from '../sqlHelpers';
+import { findEventForRole, tableExists } from '../sqlHelpers';
 import { replaceOwnedValue } from './valueWriter';
 
 export function hasLifeEventTables(db: SqlJsDatabase): boolean {
   return tableExists(db, 'Events') && tableExists(db, 'EventDetails') && tableExists(db, 'EventRoles');
-}
-
-export function findLifeEvent(db: SqlJsDatabase, personId: number, eventRoleId: number): number | null {
-  const result = db.exec(
-    'SELECT e_id FROM EventDetails WHERE p_id = ? AND er_id = ? LIMIT 1',
-    [personId, eventRoleId],
-  );
-  const value = result[0]?.values[0]?.[0];
-  return typeof value === 'number' ? value : null;
 }
 
 export function writeLifeEventPlaceLinks(db: SqlJsDatabase, persons: Person[], context: AtdbSchemaContext): void {
@@ -36,7 +27,7 @@ export function writeLifeEventPlaceLinks(db: SqlJsDatabase, persons: Person[], c
           ? context.resolveMappedEventRole('bornPerson')
           : context.resolvePrimaryEventRole(eventTypeId);
       if (!primaryRole) continue;
-      const eventId = findLifeEvent(db, person.id, primaryRole.id);
+      const eventId = findEventForRole(db, person.id, primaryRole);
       if (eventId !== null) {
         replaceOwnedValue(
           db,
@@ -90,7 +81,7 @@ export function writeLifeEventPlaceLinkChanges(
         continue;
       }
 
-      const eventId = findLifeEvent(db, entityChange.id, primaryRole.id);
+      const eventId = findEventForRole(db, entityChange.id, primaryRole);
       if (eventId === null) {
         context.logger({ level: 'WARN', code: 'rebuild.life-event.event-missing', details: { eventTypeId } });
         continue;
@@ -147,7 +138,7 @@ export function writeLifeEventDateChanges(
         continue;
       }
 
-      const eventId = findLifeEvent(db, entityChange.id, primaryRole.id);
+      const eventId = findEventForRole(db, entityChange.id, primaryRole);
       if (eventId === null) {
         context.logger({ level: 'WARN', code: 'rebuild.life-event.date-event-missing', details: { eventTypeId } });
         continue;

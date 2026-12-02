@@ -1,6 +1,6 @@
 export type MappingConfidence = 'invariant' | 'fixture-specific' | 'legacy-fallback';
 export type MappingScope = 'read' | 'write';
-export type AtdbEntity = 'events' | 'families' | 'persons' | 'places';
+export type AtdbEntity = 'documentDetails' | 'documents' | 'events' | 'families' | 'persons' | 'places' | 'sourceDetails' | 'sources';
 export type ValuesTable = 'ValuesStr' | 'ValuesNum' | 'ValuesDates' | 'ValuesLinks';
 
 export interface ScopedRule {

@@ -13,7 +13,7 @@ import type {
 } from './mappingTypes';
 
 const CONFIDENCE_LEVELS = new Set<MappingConfidence>(['invariant', 'fixture-specific', 'legacy-fallback']);
-const ENTITIES = new Set<AtdbEntity>(['events', 'families', 'persons', 'places']);
+const ENTITIES = new Set<AtdbEntity>(['documentDetails', 'documents', 'events', 'families', 'persons', 'places', 'sourceDetails', 'sources']);
 const VALUES_TABLES = new Set<ValuesTable>(['ValuesStr', 'ValuesNum', 'ValuesDates', 'ValuesLinks']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {

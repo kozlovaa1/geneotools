@@ -3,7 +3,7 @@ import type { SqlJsDatabase } from './dbTypes';
 import type { AtdbDiagnosticLogger } from './diagnostics';
 import { silentAtdbLogger } from './diagnostics';
 import { readFieldDefinitions, type FieldDefinitions } from './fieldDefinitions';
-import type { FieldRule, MappingConfidence, MappingScope, ValuesTable } from './mappingTypes';
+import type { AtdbEntity, FieldRule, MappingConfidence, MappingScope, ValuesTable } from './mappingTypes';
 import { tableExists } from './sqlHelpers';
 
 export interface EventRoleDefinition {
@@ -19,7 +19,7 @@ export interface AtdbSchemaContext {
   eventTypeIds: ReadonlySet<number>;
   eventRoles: ReadonlyMap<number, EventRoleDefinition>;
   logger: AtdbDiagnosticLogger;
-  tableCode(name: 'events' | 'families' | 'persons' | 'places', scope?: MappingScope): number;
+  tableCode(name: AtdbEntity, scope?: MappingScope): number;
   resolveFieldRule(name: string, scope: MappingScope): FieldRule | null;
   resolveEventRole(eventTypeId: number, roleType?: number, order?: number): EventRoleDefinition | null;
   resolvePrimaryEventRole(eventTypeId: number): EventRoleDefinition | null;

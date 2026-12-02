@@ -1,8 +1,24 @@
-import type { Place } from '../../types';
+import type { ParsedAtdb, Place } from '../../types';
 import { readAtdbDateValue } from '../dates';
 import type { SqlJsDatabase } from '../dbTypes';
 import type { AtdbSchemaContext } from '../schemaContext';
 import { tableExists } from '../sqlHelpers';
+
+export function readDocumentPlaceLinks(db: SqlJsDatabase, context: AtdbSchemaContext): ParsedAtdb['documentPlaceLinks'] {
+  const field = context.resolveFieldRule('documentPlaceLink', 'read');
+  if (!field || !tableExists(db, 'Documents')) return undefined;
+  try {
+    const rows = db.exec(`SELECT DISTINCT v.rec_id, v.vlink_id FROM ValuesLinks v JOIN Documents d ON d.id = v.rec_id
+      WHERE v.f_id = ? AND v.rec_table = ? AND v.vlink_table = ? ORDER BY v.rec_id, v.vlink_id`,
+    [field.id, context.tableCode('documents'), context.tableCode('places')])[0]?.values ?? [];
+    return rows.flatMap(([documentId, placeId]) => (
+      typeof documentId === 'number' && typeof placeId === 'number' ? [{ documentId, placeId }] : []
+    ));
+  } catch {
+    context.logger({ level: 'WARN', code: 'places.documents.read.unavailable' });
+    return undefined;
+  }
+}
 
 export function readPlaces(db: SqlJsDatabase, context: AtdbSchemaContext): Place[] {
   const places: Place[] = [];

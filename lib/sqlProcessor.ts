@@ -5,7 +5,7 @@ import { readEvents } from './atdb/readers/eventsReader';
 import { readFamilies } from './atdb/readers/familiesReader';
 import { readMetadata } from './atdb/readers/metadataReader';
 import { readPersons } from './atdb/readers/personsReader';
-import { readPlaces } from './atdb/readers/placesReader';
+import { readDocumentPlaceLinks, readPlaces } from './atdb/readers/placesReader';
 import {
   populateEventPlaceNames,
   populatePersonPlaceNames,
@@ -61,7 +61,7 @@ export interface AtdbProcessorOptions extends AtdbBuildOptions {
 
 function readParsedAtdbFromDb(db: SqlJsDatabase, logger: AtdbDiagnosticLogger): ParsedAtdb {
   const schema = createAtdbSchemaContext(db, logger);
-  const metadata = readMetadata(db);
+  const metadata = readMetadata(db, logger);
   const persons = readPersons(db, schema);
   const families = readFamilies(db, schema);
   const events = readEvents(db, schema);
@@ -76,6 +76,7 @@ function readParsedAtdbFromDb(db: SqlJsDatabase, logger: AtdbDiagnosticLogger): 
     families,
     events,
     places,
+    documentPlaceLinks: readDocumentPlaceLinks(db, schema),
     metadata,
   };
 }
