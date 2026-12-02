@@ -28,25 +28,37 @@ export function populateSpouseRelationships(persons: Person[], families: Family[
 }
 
 export function populatePersonPlaceNames(persons: Person[], places: Place[]): void {
-  const data = createRelationshipData(persons, [], [], places);
+  const label = createPlaceLabelResolver(places);
   for (const person of persons) {
     if (person.birthPlaceId !== undefined) {
-      person.birthPlace = formatAtdbPlaceLabel(data, person.birthPlaceId);
+      person.birthPlace = label(person.birthPlaceId);
     }
 
     if (person.deathPlaceId !== undefined) {
-      person.deathPlace = formatAtdbPlaceLabel(data, person.deathPlaceId);
+      person.deathPlace = label(person.deathPlaceId);
     }
+    for (const residence of person.residences ?? []) residence.place = label(residence.placeId);
   }
 }
 
 export function populateEventPlaceNames(events: Event[], places: Place[]): void {
-  const data = createRelationshipData([], [], events, places);
+  const label = createPlaceLabelResolver(places);
   for (const event of events) {
     if (event.placeId !== undefined) {
-      event.place = formatAtdbPlaceLabel(data, event.placeId);
+      event.place = label(event.placeId);
     }
+    if (event.originPlaceId !== undefined) event.originPlace = label(event.originPlaceId);
   }
+}
+
+function createPlaceLabelResolver(places: Place[]) {
+  const data = createRelationshipData([], [], [], places);
+  const labels = new Map<number, string>();
+  return (id: number) => {
+    const label = labels.get(id) ?? formatAtdbPlaceLabel(data, id);
+    labels.set(id, label);
+    return label;
+  };
 }
 
 export function populatePlaceParentPaths(places: Place[]): void {

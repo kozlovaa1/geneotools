@@ -9,7 +9,7 @@ const verbose = process.argv.includes('--verbose') || process.env.LOG_LEVEL === 
 const mappingPath = path.join(projectRoot, 'lib/atdb/mapping.json');
 const mapping = JSON.parse(fs.readFileSync(mappingPath, 'utf8'));
 const confidences = new Set(['invariant', 'fixture-specific', 'legacy-fallback']);
-const entities = new Set(['events', 'families', 'persons', 'places']);
+const entities = new Set(['documentDetails', 'documents', 'events', 'families', 'persons', 'places', 'sourceDetails', 'sources']);
 const valuesTables = new Set(['ValuesStr', 'ValuesNum', 'ValuesDates', 'ValuesLinks']);
 
 function safeLog(message) {

@@ -13,6 +13,8 @@ export const TABLE_CODES = {
 export const EVENT_TYPE_IDS = {
   birth: ATDB_MAPPING.eventTypes.birth.id,
   death: ATDB_MAPPING.eventTypes.death.id,
+  marriage: ATDB_MAPPING.eventTypes.marriage.id,
+  immigration: ATDB_MAPPING.eventTypes.immigration.id,
 } as const;
 
 export const FAMILY_FIELD_IDS = {

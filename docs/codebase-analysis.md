@@ -1,4 +1,4 @@
-[← Формат ATDB](atdb_format.md) · [К README](../README.md) · [План рефакторинга →](refactoring-plan.md)
+[← MCP для «Древа Жизни 6»](mcp.md) · [К README](../README.md) · [План рефакторинга →](refactoring-plan.md)
 
 # Анализ кода GeneoTools
 

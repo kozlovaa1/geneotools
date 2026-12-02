@@ -1,7 +1,8 @@
 import type { ParsedAtdb } from '../../types';
 import type { SqlJsDatabase } from '../dbTypes';
+import { silentAtdbLogger, type AtdbDiagnosticLogger } from '../diagnostics';
 
-export function readMetadata(db: SqlJsDatabase): ParsedAtdb['metadata'] {
+export function readMetadata(db: SqlJsDatabase, logger: AtdbDiagnosticLogger = silentAtdbLogger): ParsedAtdb['metadata'] {
   let metadata: ParsedAtdb['metadata'] = {
     version: undefined,
     guid: undefined,
@@ -23,8 +24,8 @@ export function readMetadata(db: SqlJsDatabase): ParsedAtdb['metadata'] {
       };
     }
     globalStmt.free();
-  } catch (err) {
-    console.warn('Could not read Global table:', err);
+  } catch {
+    logger({ level: 'WARN', code: 'metadata.read.failed' });
   }
 
   return metadata;

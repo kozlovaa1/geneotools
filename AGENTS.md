@@ -22,6 +22,7 @@ geneotools/
 ├── app/                        # Next.js App Router
 │   ├── layout.tsx              # Корневой layout
 │   ├── page.tsx                # Загрузка, просмотр, draft, ошибки и экспорт
+│   ├── mcp/                    # Руководство по настройке и использованию MCP
 │   └── globals.css             # Глобальные стили Tailwind
 ├── components/                 # React-компоненты интерфейса
 │   ├── atdb-table/             # Entity-specific таблицы и общие primitives таблиц
@@ -63,6 +64,7 @@ geneotools/
 │   ├── types.ts                # Типы доменных данных
 │   └── utils.ts                # Общие утилиты
 ├── docs/                       # Публичная документация проекта
+├── mcp/                        # Локальный MCP, чтение ATDB и экспорт копий с изменениями
 ├── public/                     # Статические изображения и логотипы
 ├── scripts/                    # Проверочные и служебные скрипты
 ├── .ai-factory/                # AI Factory контекст проекта
@@ -80,9 +82,14 @@ geneotools/
 |------|------------|
 | `app/page.tsx` | Главный пользовательский сценарий: загрузка, draft, ошибки, экспорт |
 | `app/layout.tsx` | Корневой layout приложения |
+| `app/mcp/page.tsx` | Руководство по подключению GeneoTools MCP |
 | `.nvmrc` | Проектная major-линия Node.js для `nvm use` |
 | `package.json` | npm-скрипты, зависимости, `engines` и `packageManager` |
 | `lib/sqlProcessor.ts` | Публичный фасад чтения и сборки SQLite/.atdb |
+| `lib/atdbQueries.ts` | Поиск персон и мест, карточки и цепочки родства |
+| `lib/atdb/evidence.ts` | Чтение ссылок на источники, цитат и привязок документов |
+| `lib/atdb/creation.ts` | Создание мест, персон, событий и связей в копии ATDB версии 8 |
+| `mcp/server.ts` | Запуск инструментов MCP через stdio |
 | `lib/parseAtdb.ts` | Совместимый экспорт парсинга `.atdb` |
 | `lib/buildAtdb.ts` | Совместимый экспорт strict build API |
 | `lib/types.ts` | Типы `Person`, `Family`, `Event`, `Place`, `ParsedAtdb` |
@@ -131,10 +138,12 @@ geneotools/
 
 | Документ | Путь | Описание |
 |----------|------|----------|
-| README | `README.md` | Landing page проекта |
+| README | `README.md` | Обзор проекта |
 | Начало работы | `docs/getting-started.md` | Установка и запуск |
 | Архитектура | `docs/architecture.md` | Слои и зависимости |
-| Формат ATDB | `docs/atdb_format.md` | Структура `.atdb` |
+| Формат ATDB | `docs/atdb_format.md` | Чтение, правки и сборка копии |
+| Схема базы ATDB | `docs/atdb_schema.md` | Таблицы, ключи, поля и журнал |
+| MCP | `docs/mcp.md` | Подключение, инструменты и проверки MCP |
 | Анализ кода | `docs/codebase-analysis.md` | Риски и техдолг |
 | План рефакторинга | `docs/refactoring-plan.md` | Следующие этапы |
 
@@ -195,10 +204,10 @@ geneotools/
 
 ### Правила write-safe scope
 
-- Разрешены только update-only изменения существующих персон, родов, событий и мест.
-- Для событий разрешён только `placeId`; остальные поля событий и участники событий остаются read-only.
+- Контракт правок ограничен существующими персонами, родами, событиями и местами.
+- Для правок существующих событий разрешён `placeId`. Отдельный контракт создания добавляет места, персоны, события и участников, в том числе недостающую родительскую роль в событии рождения.
 - Даты рождения/смерти разрешены только через primary life-event и только для simple `ValuesDates`; non-simple metadata дат и `placeNamingDate` остаются read-only.
-- `Global`, `Fields`, `Recs`, `EventRoles`, custom fields и unknown `Values*` остаются read-only.
+- `Global`, `Fields`, `Recs`, `EventRoles`, пользовательские поля и неизвестные таблицы `Values*` закрыты для прямой записи. При создании записей `Recs` заполняют штатные триггеры ATDB.
 - `Person.gender = null` или `undefined` нормализуется в `Unknown` (`Persons.sex = 0`).
 - Ошибки и diagnostics должны быть redacted: код, счётчики и безопасный контекст без raw rows.
 

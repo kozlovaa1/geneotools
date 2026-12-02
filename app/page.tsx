@@ -33,6 +33,7 @@ import {
   type AtdbTableQueryState,
 } from '@/lib/atdbTableView';
 import Image from 'next/image';
+import Link from 'next/link';
 import { Download, RotateCcw, Wand2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -444,9 +445,14 @@ export default function Home() {
           <h1 className="text-3xl font-semibold text-center text-black dark:text-zinc-50 mb-2">
             GeneoTools - работа с файлами .atdb
           </h1>
-          <p className="text-center text-zinc-600 dark:text-zinc-400 mb-8">
+          <p className="mb-3 text-center text-zinc-600 dark:text-zinc-400">
             Загружайте, просматривайте и редактируйте генеалогические данные из файлов Древо Жизни 6
           </p>
+          <nav aria-label="Руководства" className="mb-8 text-center">
+            <Link href="/mcp" className="text-sm font-medium text-blue-700 underline underline-offset-4 hover:text-blue-900 dark:text-blue-300 dark:hover:text-blue-100">
+              Как подключить ИИ-агента через MCP
+            </Link>
+          </nav>
           
           <div className="bg-white dark:bg-gray-900 rounded-xl shadow-lg p-6 mb-8">
             <FileUploader 

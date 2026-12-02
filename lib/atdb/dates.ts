@@ -109,8 +109,8 @@ export function createAtdbDateValue(
   const logger = options.logger ?? silentAtdbLogger;
   const metadata = createAtdbDateMetadata(row);
   const value =
-    metadata.y !== null && metadata.m !== null && metadata.d !== null
-      ? formatAtdbDate(metadata.y, metadata.m, metadata.d) ?? undefined
+    metadata.y !== null
+      ? formatAtdbDate(metadata.y, metadata.m ?? 0, metadata.d ?? 0) ?? undefined
       : undefined;
   const secondaryValue =
     hasCompleteSecondaryDate(metadata)
