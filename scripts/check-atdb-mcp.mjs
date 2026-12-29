@@ -233,6 +233,65 @@ async function checkFamilyPlaceCreation(client, path, parentId) {
   console.log('[atdb-mcp] family: place creation, parent links, cycles, and copy — ok');
 }
 
+async function checkSources(client, bytes, path) {
+  const db = new SQLite.Database(new Uint8Array(bytes));
+  try {
+    const { code } = mapping.tableCodes.sources;
+    const urlField = mapping.fields.sourceUrl.id;
+    const [a, b] = db.exec(`SELECT id FROM Sources s WHERE NOT EXISTS
+      (SELECT 1 FROM ValuesStr WHERE rec_table=? AND rec_id=s.id AND f_id=?) ORDER BY id LIMIT 2`,
+    [code, urlField])[0].values.flat();
+    const card = (session, sourceId) => call(session, 'get_source', { sourceId });
+    const first = await card(client, a);
+    const second = await card(client, b);
+    const name = 'preview_source_changes';
+    const note = 'Новая архивная помета';
+    const title = 'Тестовый источник';
+    const url = 'https://example.org/archive';
+    const append = { sourceId: a, appendNote: note, expected: { description: first.description } };
+    for (const changes of [
+      [append, append], [{ ...append, description: 'Замена' }], [{ sourceId: a, title: null }],
+      [{ sourceId: a, url: 'javascript:void(0)' }], [{ sourceId: a, title: first.title }],
+      [{ sourceId: a, appendNote: first.description }], [{ sourceId: a, sourceType: 1 }],
+      [append, { sourceId: b, title, expected: { title: 'Несовпадение' } }],
+      [{ sourceId: 999999999, title }], [{ sourceId: b }],
+    ]) assert.ok((await client.callTool({ name, arguments: { changes } })).isError, 'unsafe source edit accepted');
+    const preview = await call(client, name, { changes: [
+      append, { sourceId: b, title, url, description: null },
+    ] });
+    assert.equal(preview.changes.length, 4);
+    const description = first.description + '\r\n\r\n' + note;
+    assert.ok(preview.changes[0].before === first.description && preview.changes[0].after === description,
+      'source preview mismatch');
+    assert.ok((await card(client, a)).description === first.description, 'preview changed source');
+    await call(client, 'export_atdb_copy', { previewId: preview.previewId, fileName: 'sources.atdb' });
+    const target = join(dirname(path), 'sources.atdb');
+    const reopened = await connectToAtdb(target);
+    try {
+      const updated = await card(reopened, a);
+      const replaced = await card(reopened, b);
+      assert.ok(updated.description === description && updated.title === first.title && updated.url === first.url);
+      assert.ok(replaced.title === title && replaced.url === url && replaced.description === null
+        && replaced.sourceType === second.sourceType);
+      const next = await call(reopened, name, { changes: [{ sourceId: b, description: note, url: null }] });
+      assert.equal(next.changes.length, 2);
+    } finally { await reopened.close(); }
+    const copy = new SQLite.Database(await readFile(target));
+    try {
+      for (const table of ['Sources', 'SourceDetails', 'Events', 'EventDetails', 'ValuesDates', 'ValuesLinks', 'DocumentDetails']) {
+        const sql = 'SELECT * FROM ' + table + ' ORDER BY id';
+        assert.ok(JSON.stringify(db.exec(sql)) === JSON.stringify(copy.exec(sql)), 'unexpected change in ' + table);
+      }
+      const sql = 'SELECT * FROM ValuesStr WHERE NOT (rec_table=? AND rec_id=?) ORDER BY id';
+      db.run('UPDATE ValuesStr SET vstr=? WHERE rec_table=? AND rec_id=? AND f_id=?',
+        [description, code, a, mapping.fields.sourceDescription.id]);
+      assert.ok(JSON.stringify(db.exec(sql, [code, b])) === JSON.stringify(copy.exec(sql, [code, b])),
+        'append changed unrelated text or metadata');
+    } finally { copy.close(); }
+  } finally { db.close(); }
+  console.log('[atdb-mcp] sources: read, append, update, clear, export and unchanged links — ok');
+}
+
 async function checkEventDates(bytes, directory, personId, eventId) {
   const db = new SQLite.Database(new Uint8Array(bytes));
   const target = join(directory, 'dates.atdb');
@@ -492,8 +551,8 @@ async function checkFixture(path, bytes, edits, label) {
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map(({ name }) => name).sort(), [
-      'audit_place_periods', 'export_atdb_copy', 'find_relationship', 'get_change_log', 'get_event_types', 'get_evidence', 'get_person', 'get_place',
-      'preview_changes', 'preview_creations', 'preview_place_history', 'preview_place_merge', 'search_people', 'search_places',
+      'audit_place_periods', 'export_atdb_copy', 'find_relationship', 'get_change_log', 'get_event_types', 'get_evidence', 'get_person', 'get_place', 'get_source',
+      'preview_changes', 'preview_creations', 'preview_place_history', 'preview_place_merge', 'preview_source_changes', 'search_people', 'search_places',
     ]);
     assert.ok(tools.every(({ name, annotations }) => annotations?.readOnlyHint === (name !== 'export_atdb_copy')),
       'tool read-only annotation mismatch');
@@ -519,6 +578,7 @@ async function checkFixture(path, bytes, edits, label) {
         await rmdir(datesDir);
       }
       await checkEdits(client, query, path, personId);
+      await checkSources(client, bytes, path);
       await checkCreations(client, path, confirmation);
     }
     if (label === 'family') {
@@ -554,7 +614,7 @@ for (const { label, fileName, tracked } of getFixtureRegistry()) {
         await writeFile(snapshot, bytes, { flag: 'wx' });
         await checkFixture(snapshot, bytes, tracked, label);
       } finally {
-        await Promise.all(['snapshot.atdb', 'history.atdb', 'transfer.atdb', 'result.atdb', 'occupied.atdb', 'creations.atdb', 'place-creation.atdb']
+        await Promise.all(['snapshot.atdb', 'sources.atdb', 'history.atdb', 'transfer.atdb', 'result.atdb', 'occupied.atdb', 'creations.atdb', 'place-creation.atdb']
           .map((file) => rm(join(directory, file), { force: true })));
         for (const name of ['snapshot.files', 'creations.files']) {
           const folder = join(directory, name);

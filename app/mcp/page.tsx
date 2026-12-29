@@ -7,17 +7,17 @@ import CopyPromptButton from './CopyPromptButton';
 
 export const metadata: Metadata = {
   title: 'Как подключить ИИ-агента к «Древу Жизни» через MCP | GeneoTools',
-  description: 'Установка и обновление GeneoTools MCP. Как проверить исторические названия мест, перенести привязки и исправить дату события с сохранением календаря.',
+  description: 'Установка и обновление GeneoTools MCP. Как дополнить описание источника, проверить исторические названия мест и исправить дату события с сохранением календаря.',
 };
 
 const repository = 'https://github.com/kozlovaa1/geneotools-mcp';
-const version = 'v0.2.0';
+const version = 'v0.3.0';
 const agentPrompt = `Помоги мне установить и подключить GeneoTools MCP для работы с файлом «Древа Жизни 6» (.atdb).
 
 1. Определи мою ОС и MCP-клиент. Уточни, где взять файл .atdb, если путь ещё не указан. Нужен клиент, который умеет запускать локальные серверы через stdio.
 2. Используй GeneoTools MCP ${version} из ${repository}. Проверь Git, Node.js 22 или новее и npm. Установи недостающее, если у тебя есть разрешение. Скачай версию ${version} в отдельную папку или используй готовую копию этой версии. Не перезаписывай локальные правки. В папке сервера выполни npm ci.
 3. Помоги мне сохранить и закрыть базу в «Древе Жизни», затем создай отдельную копию .atdb. Добавь или обнови подключение geneotools в моём клиенте с командой node и тремя аргументами по порядку: абсолютные пути к node_modules/tsx/dist/cli.mjs, mcp/server.ts и копии .atdb. Остальные подключения сохрани.
-4. Перезапусти клиент или попроси меня сделать это. Проверь, что доступны audit_place_periods, preview_place_history и preview_place_merge. Вызови search_people с вымышленным именем. Пустой список без ошибки тоже означает, что чтение работает. Сообщи результат проверки. Сохрани исходную базу без изменений и не загружай файл дерева в сторонние сервисы.
+4. Перезапусти клиент или попроси меня сделать это. Проверь, что доступны get_source и preview_source_changes. Вызови search_people с вымышленным именем. Пустой список без ошибки тоже означает, что чтение работает. Сообщи результат проверки. Сохрани исходную базу без изменений и не загружай файл дерева в сторонние сервисы.
 
 Выполни всё, что можешь на моём компьютере. Если для шага нужен мой доступ или действие, объясни, что именно мне сделать.`;
 
@@ -59,7 +59,7 @@ export default function McpPage() {
               </h1>
               <p className="mt-5 max-w-lg text-base leading-7 sm:text-lg sm:leading-8">
                 MCP (Model Context Protocol) — стандарт, через который ИИ-агент подключается к инструментам и данным.
-                GeneoTools MCP работает на вашем компьютере. С его помощью агент ищет сведения в копии базы «Древа Жизни 6», проверяет названия мест и готовит исправления.
+                GeneoTools MCP работает на вашем компьютере. С его помощью агент ищет сведения в копии базы «Древа Жизни 6», уточняет сведения об источниках, проверяет названия мест и готовит исправления.
               </p>
               <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2">
                 <a href="#agent" className={cn(primaryButtonClassName, 'min-h-11 px-4')}>
@@ -87,12 +87,12 @@ export default function McpPage() {
                 </div>
                 <div className="py-4">
                   <dt className="font-medium text-stone-950 dark:text-stone-50">«Какие источники прикреплены к записи о рождении Анны?»</dt>
-                  <dd className="mt-1 text-sm leading-6">Источники, цитаты и сведения о наличии документов</dd>
+                  <dd className="mt-1 text-sm leading-6"><a href="#sources" className={linkClassName}>Карточки источников и примечания в {version}</a></dd>
                 </div>
                 <div className="py-4">
                   <dt className="font-medium text-stone-950 dark:text-stone-50">«Как называлось это село в год рождения Анны?»</dt>
                   <dd className="mt-1 text-sm leading-6">
-                    <a href="#history" className={linkClassName}>Проверка мест и дат в версии {version}</a>
+                    <a href="#history" className={linkClassName}>Проверка мест и дат</a>
                   </dd>
                 </div>
               </dl>
@@ -102,8 +102,36 @@ export default function McpPage() {
       </header>
 
       <div className="mx-auto max-w-3xl px-5 sm:px-8">
+        <section id="sources" aria-labelledby="sources-title" className="scroll-mt-6 space-y-4 wrap-anywhere border-b border-stone-200 py-10 sm:py-12 dark:border-stone-800">
+          <h2 id="sources-title" className={sectionTitle}>Как дополнить карточку источника в {version}</h2>
+          <p className="leading-7">
+            Допустим, вы уточнили год метрической книги по заголовку на скане. В базе ATDB версии 8 можно добавить это уточнение
+            к описанию книги, сохранив прежний текст. Сначала попросите агента найти нужную запись.
+          </p>
+          <blockquote className="border-l-2 border-blue-700 pl-4 leading-7 text-stone-950 dark:border-blue-400 dark:text-stone-50">
+            Найди источники записи о рождении Анны Соколовой в 1890 году. Покажи номер, название, описание и ссылку для каждой книги.
+          </blockquote>
+          <p className="leading-7">
+            Агент получит номера источников через <code>get_evidence</code> и откроет карточки через <code>get_source</code>.
+            Сверьте название и описание. В следующем запросе замените номер и текст примечания на свои.
+          </p>
+          <blockquote className="border-l-2 border-blue-700 pl-4 leading-7 text-stone-950 dark:border-blue-400 dark:text-stone-50">
+            В источнике № 42 добавь к описанию отдельный абзац «Год уточнён по рукописному заголовку на листе 12».
+            Сохрани прежний текст. Покажи описание до и после правки. Пока ничего не экспортируй.
+          </blockquote>
+          <p className="leading-7">
+            В <code>preview_source_changes</code> поле <code>appendNote</code> добавляет абзац, а <code>description</code> заменяет описание целиком.
+            Можно также исправить название и ссылку. Изменения будут видны везде, где используется эта карточка.
+            Тип источника, цитаты и связи с записями сохранятся.
+          </p>
+          <p className="leading-7">
+            Если всё верно, попросите агента сохранить результат через <code>export_atdb_copy</code> в новый файл, например <code>tree-notes.atdb</code>.
+            Сделайте это до следующего предпросмотра, иначе он заменит предыдущий результат. Откройте копию в «Древе Жизни» и проверьте карточку.
+          </p>
+        </section>
+
         <section id="history" aria-labelledby="history-title" className="scroll-mt-6 space-y-4 wrap-anywhere border-b border-stone-200 py-10 sm:py-12 dark:border-stone-800">
-          <h2 id="history-title" className={sectionTitle}>Как проверить места и даты в {version}</h2>
+          <h2 id="history-title" className={sectionTitle}>Как проверить места и даты</h2>
           <p className="leading-7">
             Если сервер уже подключён, попробуйте эти запросы в чате. Замените имена, даты и номера записей на свои.
             Первые два запроса только читают данные. Для остальных попросите предпросмотр без сохранения.
@@ -151,7 +179,7 @@ export default function McpPage() {
             Следующий успешный предпросмотр заменяет предыдущий. Совместимость правок истории мест с «Древом Жизни 6» пока не проверена. Чтобы продолжить с сохранёнными правками, проверьте файл в «Древе Жизни»,
             закройте его, подключите эту копию и перезапустите клиент.
           </p>
-          <a className={cn(linkClassName, 'inline-block')} href={`${repository}/blob/${version}/docs/tools.md`}>Все 14 инструментов и примеры запросов</a>
+          <a className={cn(linkClassName, 'inline-block')} href={`${repository}/blob/${version}/docs/tools.md`}>Все 16 инструментов и примеры запросов</a>
         </section>
 
         <section id="agent" aria-labelledby="agent-title" className="scroll-mt-6 space-y-4 py-10 sm:py-12">
@@ -237,10 +265,10 @@ pwd`}</CodeBlock>
               <h3 className={stepTitle}>Проверьте подключение в чате</h3>
               <p className="leading-7">Отправьте агенту первый запрос. Можно заменить фамилию на известную вам.</p>
               <blockquote className="border-l-2 border-blue-700 pl-4 leading-7 text-stone-950 dark:border-blue-400 dark:text-stone-50">
-                Проверь, доступен ли в GeneoTools MCP инструмент audit_place_periods. Затем найди до трёх персон по фамилии Иванов. Если совпадений нет, так и скажи.
+                Проверь, доступны ли в GeneoTools MCP инструменты get_source и preview_source_changes. Затем найди до трёх персон по фамилии Иванов. Если совпадений нет, так и скажи.
               </blockquote>
               <p className="leading-7">
-                Пустой результат поиска без ошибки означает, что сервер читает базу. Если поиск работает, но нет <code>audit_place_periods</code>, проверьте путь к новой версии сервера. Если инструмент недоступен, проверьте, что клиент запущен на том же компьютере,
+                Пустой результат поиска без ошибки означает, что сервер читает базу. Если поиск работает, но нет <code>get_source</code> или <code>preview_source_changes</code>, проверьте путь к новой версии сервера. Если инструмент недоступен, проверьте, что клиент запущен на том же компьютере,
                 что и база. Если клиент не находит <code>node</code>, укажите полный путь к исполняемому файлу Node.js вместо команды <code>node</code>.
                 Если сервер сообщает о блокировке, закройте базу в «Древе Жизни», сделайте свежую копию и перезапустите клиент.
               </p>
