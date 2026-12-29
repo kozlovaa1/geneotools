@@ -107,7 +107,7 @@ async function main(): Promise<void> {
   const path = process.argv[2] || process.env.GENEOTOOLS_ATDB;
   if (!path) throw new SnapshotError('atdb.path-required');
 
-  const server = new McpServer({ name: 'geneotools', version: '0.2.0' });
+  const server = new McpServer({ name: 'geneotools', version: '0.3.0' });
   let snapshot: ReturnType<typeof loadSnapshot> | undefined;
   let preview: { id: string; digest: string; rebuilt: Uint8Array } | undefined;
   let exporting = false;
