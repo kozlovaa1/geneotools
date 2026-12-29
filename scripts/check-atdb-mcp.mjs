@@ -233,10 +233,116 @@ async function checkFamilyPlaceCreation(client, path, parentId) {
   console.log('[atdb-mcp] family: place creation, parent links, cycles, and copy — ok');
 }
 
-async function checkFamilyPlaces(client, bytes) {
-  const db = new SQLite.Database(bytes);
-  let residence, migration;
+async function checkEventDates(bytes, directory, personId, eventId) {
+  const db = new SQLite.Database(new Uint8Array(bytes));
+  const target = join(directory, 'dates.atdb');
+  const keys = [mapping.tableCodes.events.code, mapping.fields.eventDate.id];
+  const where = 'rec_table=? AND f_id=?';
+  const event = (id, value) => ({ entityType: 'event', id, fields: [{ field: 'date', value }] });
+  const person = { entityType: 'person', id: personId, fields: [{ field: 'birthDate', value: '1900-02-29' }] };
+  const [other, modern, interval] = db.exec(`SELECT DISTINCT rec_id FROM ValuesDates
+    WHERE ${where} AND rec_id<>? LIMIT 3`, [...keys, eventId])[0].values.flat();
   try {
+    for (const id of [eventId, other, modern, interval]) {
+      const calendar = id === modern ? 0 : 1;
+      db.run(`UPDATE ValuesDates SET y=1901,m=1,d=1,calendar=?,calendar2=?,type=?,y2=NULL,m2=NULL,d2=NULL,
+        sort3=NULL,sort4=NULL WHERE ${where} AND rec_id=?`, [calendar, calendar, id === interval ? 10 : 0, ...keys, id]);
+    }
+    await writeFile(target, db.export(), { flag: 'wx' });
+  } finally { db.close(); }
+  const client = await connectToAtdb(target);
+  try {
+    for (const changes of [
+      [event(modern, '1900-02-29')], [event(interval, '1901-02-01')], [event(other, '1901-02-29')],
+      [event(other, '1900-02-00')], [event(other, null)], [person, event(eventId, '1900-03-01')],
+    ]) assert.ok((await client.callTool({ name: 'preview_changes', arguments: { changes } })).isError,
+      'invalid event date accepted');
+    const preview = await call(client, 'preview_changes', { changes: [
+      person, event(other, '1827-07-30'), event(modern, '2000-02-29'),
+      { entityType: 'event', id: eventId, fields: [{ field: 'placeId', value: null }] },
+    ] });
+    assert.equal(preview.changes[0].field, 'placeId');
+    assert.deepEqual(preview.changes.slice(1).map((c) => c.calendar), ['julian', 'julian', 'gregorian']);
+    await call(client, 'export_atdb_copy', { previewId: preview.previewId, fileName: 'dated.atdb' });
+    const copy = new SQLite.Database(await readFile(join(directory, 'dated.atdb')));
+    const original = new SQLite.Database(await readFile(target));
+    try {
+      const expected = new Map([[eventId, [1900, 2, 29, 190003131]], [other, [1827, 7, 30, 182708111]],
+        [modern, [2000, 2, 29, 200002291]]]);
+      for (const [id, [y, m, d, sort]] of expected) {
+        original.run(`UPDATE ValuesDates SET y=?,m=?,d=?,sort=?,sort2=? WHERE ${where} AND rec_id=?`,
+          [y, m, d, sort, sort, ...keys, id]);
+      }
+      const sql = 'SELECT * FROM ValuesDates ORDER BY id';
+      assert.ok(JSON.stringify(copy.exec(sql)) === JSON.stringify(original.exec(sql)), 'date or metadata mismatch');
+    } finally { copy.close(); original.close(); }
+  } finally { await client.close(); }
+  console.log('[atdb-mcp] event dates: Julian and Gregorian calendars, sorting and metadata — ok');
+}
+
+async function checkPlaceHistory(client, bytes, path) {
+  const db = new SQLite.Database(bytes);
+  const { code } = mapping.tableCodes.places;
+  const { id: field } = mapping.fields.placeNamingDate;
+  let a, b, c, existing;
+  try {
+    [a, b, c] = db.exec(`SELECT id FROM Places p WHERE group_id IS NULL AND NOT EXISTS
+      (SELECT 1 FROM ValuesDates WHERE rec_table=? AND rec_id=p.id AND f_id=?) LIMIT 3`, [code, field])[0].values.flat();
+    existing = db.exec(`SELECT rec_id FROM ValuesDates WHERE rec_table=? AND f_id=? AND type=10
+      AND lconf IS NULL AND ltrust IS NULL LIMIT 1`, [code, field])[0].values[0][0];
+  } finally { db.close(); }
+  const name = 'preview_place_history';
+  const date = (value) => ({ date: value });
+  for (const args of [
+    { groups: [[a, b], [a]] },
+    { periods: [{ placeId: a, period: { start: date('1900-02-29') } }] },
+    { periods: [{ placeId: a, period: { start: date('1901-00-00'), end: date('1900-00-00') } }] },
+  ]) assert.ok((await client.callTool({ name, arguments: args })).isError, 'invalid history accepted');
+  const preview = await call(client, name, {
+    periods: [
+      { placeId: a, period: { start: { date: '1917-09-01', calendar: 'julian' }, end: date('1920-03-00') } },
+      { placeId: b, period: { end: date('1918-00-00') } },
+      { placeId: c, period: { start: date('2000-02-29') } },
+      { placeId: existing, period: null },
+    ],
+    groups: [[a, b, c]],
+  });
+  assert.equal(preview.periodChanges.length, 4);
+  assert.equal(preview.groupChanges.length, 3);
+  assert.ok(!(await readdir(dirname(path))).includes('history.atdb'));
+  await call(client, 'export_atdb_copy', { previewId: preview.previewId, fileName: 'history.atdb' });
+  const target = join(dirname(path), 'history.atdb');
+  const copy = new SQLite.Database(await readFile(target));
+  try {
+    const keys = (id) => copy.exec('SELECT sort,sort2 FROM ValuesDates WHERE rec_table=? AND f_id=? AND rec_id=?',
+      [code, field, id])[0]?.values[0];
+    assert.deepEqual(keys(a), [191709142, 192003990]);
+    assert.deepEqual(keys(b), [2, 191899990]);
+    assert.deepEqual(keys(c), [200002292, 999999990]);
+    assert.equal(keys(existing), undefined);
+  } finally { copy.close(); }
+  const reopened = await connectToAtdb(target);
+  try {
+    const card = await call(reopened, 'get_place', { placeId: a });
+    assert.equal(card.historicalNames.length, 2);
+    assert.equal(card.place.namingDateInfo.metadata.y2, 1920);
+    const incomplete = await reopened.callTool({ name, arguments: { groups: [[a, b]] } });
+    assert.ok(incomplete.isError && incomplete.structuredContent.missingIds.includes(c), 'partial group accepted');
+    const split = await call(reopened, name, {
+      groups: [[a, b], [c]], periods: [{ placeId: a, period: { start: date('1918-00-00') } }],
+    });
+    assert.equal(split.groupChanges.find((x) => x.placeId === c)?.after, null);
+    assert.equal(split.periodChanges[0].after.calendar, 1);
+  } finally { await reopened.close(); }
+}
+
+async function checkFamilyPlaces(client, bytes, path) {
+  const db = new SQLite.Database(bytes);
+  let residence, migration, historical;
+  try {
+    historical = db.exec(`SELECT a.id,b.id,d.y2 FROM Places a JOIN Places b ON a.group_id=b.group_id AND a.id<>b.id
+      JOIN ValuesDates d ON d.rec_id=a.id AND d.rec_table=? AND d.f_id=? WHERE d.y2 IS NOT NULL LIMIT 1`,
+    [mapping.tableCodes.places.code, mapping.fields.placeNamingDate.id])[0]?.values[0];
     residence = db.exec(`SELECT v.rec_id, p.id, p.parent_id FROM ValuesLinks v
       JOIN Places p ON p.id = v.vlink_id JOIN ValuesStr s ON s.rec_id = p.id AND s.rec_table = v.vlink_table
       WHERE v.rec_table = ? AND v.f_id = ? AND v.vlink_table = ? AND s.f_id = ? AND length(trim(s.vstr)) > 0
@@ -255,6 +361,23 @@ async function checkFamilyPlaces(client, bytes) {
   }
   assert.ok(residence && migration, 'family fixture lacks residence or origin-only example');
   const [personId, placeId, parentId] = residence;
+  const history = await call(client, 'get_place', { placeId: historical[0] });
+  assert.ok(history.historicalNames.some((p) => p.id === historical[1]), 'missing historical name');
+  assert.equal(history.place.namingDateInfo.metadata.y2, historical[2], 'lost end year');
+  const audit = await call(client, 'audit_place_periods', { limit: 1 });
+  assert.ok(audit.checked > 0 && audit.total > 0 && audit.items.length === 1, 'period audit failed');
+  const bad = await client.callTool({ name: 'preview_place_merge', arguments: { sourceId: placeId, targetId: placeId } });
+  assert.ok(bad.isError, 'self merge accepted');
+  const move = await call(client, 'preview_place_merge', {
+    sourceId: placeId, targetId: parentId, references: [{ kind: 'residence', id: personId }],
+  });
+  assert.ok(move.sourceRetained && move.total === 1 && move.counts.residence === 1, 'selective transfer failed');
+  await call(client, 'export_atdb_copy', { previewId: move.previewId, fileName: 'transfer.atdb' });
+  const copy = new SQLite.Database(await readFile(join(dirname(path), 'transfer.atdb')));
+  try {
+    assert.equal(copy.exec('SELECT vlink_id FROM ValuesLinks WHERE id=?', [move.sample[0].linkId])[0].values[0][0],
+      parentId, 'exported link mismatch');
+  } finally { copy.close(); }
   const place = await call(client, 'get_place', { placeId });
   assert.equal(place.ancestors[0]?.id, parentId, 'place ancestor mismatch');
   const matches = await call(client, 'search_places', { query: place.place.name, parentId, limit: 100 });
@@ -369,8 +492,8 @@ async function checkFixture(path, bytes, edits, label) {
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map(({ name }) => name).sort(), [
-      'export_atdb_copy', 'find_relationship', 'get_change_log', 'get_event_types', 'get_evidence', 'get_person', 'get_place',
-      'preview_changes', 'preview_creations', 'search_people', 'search_places',
+      'audit_place_periods', 'export_atdb_copy', 'find_relationship', 'get_change_log', 'get_event_types', 'get_evidence', 'get_person', 'get_place',
+      'preview_changes', 'preview_creations', 'preview_place_history', 'preview_place_merge', 'search_people', 'search_places',
     ]);
     assert.ok(tools.every(({ name, annotations }) => annotations?.readOnlyHint === (name !== 'export_atdb_copy')),
       'tool read-only annotation mismatch');
@@ -388,11 +511,19 @@ async function checkFixture(path, bytes, edits, label) {
     const empty = await client.callTool({ name: 'search_people', arguments: {} });
     assert.equal(empty.isError, true, 'unfiltered search was accepted');
     if (edits) {
+      const datesDir = await mkdtemp(join(tmpdir(), 'geneotools-dates-'));
+      try {
+        await checkEventDates(bytes, datesDir, personId, eventId);
+      } finally {
+        for (const name of ['dates.atdb', 'dated.atdb']) await rm(join(datesDir, name), { force: true });
+        await rmdir(datesDir);
+      }
       await checkEdits(client, query, path, personId);
       await checkCreations(client, path, confirmation);
     }
     if (label === 'family') {
-      await checkFamilyPlaces(client, bytes);
+      await checkFamilyPlaces(client, bytes, path);
+      await checkPlaceHistory(client, bytes, path);
       await checkFamilyEvidence(client, path, bytes);
       await checkFamilyChangeLog(client, bytes);
       const { places } = await call(client, 'search_places', { parentId: null, limit: 1 });
@@ -423,7 +554,7 @@ for (const { label, fileName, tracked } of getFixtureRegistry()) {
         await writeFile(snapshot, bytes, { flag: 'wx' });
         await checkFixture(snapshot, bytes, tracked, label);
       } finally {
-        await Promise.all(['snapshot.atdb', 'result.atdb', 'occupied.atdb', 'creations.atdb', 'place-creation.atdb']
+        await Promise.all(['snapshot.atdb', 'history.atdb', 'transfer.atdb', 'result.atdb', 'occupied.atdb', 'creations.atdb', 'place-creation.atdb']
           .map((file) => rm(join(directory, file), { force: true })));
         for (const name of ['snapshot.files', 'creations.files']) {
           const folder = join(directory, name);
