@@ -7,22 +7,23 @@ import CopyPromptButton from './CopyPromptButton';
 
 export const metadata: Metadata = {
   title: 'Как подключить ИИ-агента к «Древу Жизни» через MCP | GeneoTools',
-  description: 'Примеры запросов к генеалогическому дереву, готовый текст для агента и пошаговая настройка GeneoTools MCP.',
+  description: 'Установка и обновление GeneoTools MCP. Как проверить исторические названия мест, перенести привязки и исправить дату события с сохранением календаря.',
 };
 
-const repository = 'https://github.com/kozlovaa1/geneotools';
+const repository = 'https://github.com/kozlovaa1/geneotools-mcp';
+const version = 'v0.2.0';
 const agentPrompt = `Помоги мне установить и подключить GeneoTools MCP для работы с файлом «Древа Жизни 6» (.atdb).
 
 1. Определи мою ОС и MCP-клиент. Уточни, где взять файл .atdb, если путь ещё не указан. Нужен клиент, который умеет запускать локальные серверы через stdio.
-2. Используй репозиторий ${repository}. Проверь Git, Node.js 22 и npm 10. Установи недостающее, если у тебя есть разрешение. Клонируй репозиторий или используй уже скачанную копию. Убедись, что в выбранной версии есть mcp/server.ts, затем выполни npm ci в папке проекта. Если файла сервера нет, попроси указать ветку или локальную копию с MCP.
-3. Помоги мне сохранить и закрыть базу в «Древе Жизни», затем создай отдельную копию .atdb. Зарегистрируй сервер geneotools в моём клиенте с командой node и тремя аргументами по порядку: абсолютные пути к node_modules/tsx/dist/cli.mjs, mcp/server.ts и копии .atdb. Остальные подключения сохрани.
-4. Перезапусти клиент или попроси меня сделать это. Для проверки вызови search_people с вымышленным именем. Пустой список без ошибки тоже означает, что чтение работает. Сообщи результат проверки. Сохрани исходную базу без изменений и не загружай файл дерева в сторонние сервисы.
+2. Используй GeneoTools MCP ${version} из ${repository}. Проверь Git, Node.js 22 или новее и npm. Установи недостающее, если у тебя есть разрешение. Скачай версию ${version} в отдельную папку или используй готовую копию этой версии. Не перезаписывай локальные правки. В папке сервера выполни npm ci.
+3. Помоги мне сохранить и закрыть базу в «Древе Жизни», затем создай отдельную копию .atdb. Добавь или обнови подключение geneotools в моём клиенте с командой node и тремя аргументами по порядку: абсолютные пути к node_modules/tsx/dist/cli.mjs, mcp/server.ts и копии .atdb. Остальные подключения сохрани.
+4. Перезапусти клиент или попроси меня сделать это. Проверь, что доступны audit_place_periods, preview_place_history и preview_place_merge. Вызови search_people с вымышленным именем. Пустой список без ошибки тоже означает, что чтение работает. Сообщи результат проверки. Сохрани исходную базу без изменений и не загружай файл дерева в сторонние сервисы.
 
 Выполни всё, что можешь на моём компьютере. Если для шага нужен мой доступ или действие, объясни, что именно мне сделать.`;
 
 const launchArgs = [
-  'C:/projects/geneotools/node_modules/tsx/dist/cli.mjs',
-  'C:/projects/geneotools/mcp/server.ts',
+  'C:/projects/geneotools-mcp/node_modules/tsx/dist/cli.mjs',
+  'C:/projects/geneotools-mcp/mcp/server.ts',
   'C:/data/tree-snapshot.atdb',
 ];
 const codexCommand = `codex mcp add geneotools -- node "${launchArgs.join('" "')}"`;
@@ -58,7 +59,7 @@ export default function McpPage() {
               </h1>
               <p className="mt-5 max-w-lg text-base leading-7 sm:text-lg sm:leading-8">
                 MCP (Model Context Protocol) — стандарт, через который ИИ-агент подключается к инструментам и данным.
-                Сервер GeneoTools запускается на вашем компьютере и позволяет агенту искать сведения в копии базы «Древа Жизни 6».
+                GeneoTools MCP работает на вашем компьютере. С его помощью агент ищет сведения в копии базы «Древа Жизни 6», проверяет названия мест и готовит исправления.
               </p>
               <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2">
                 <a href="#agent" className={cn(primaryButtonClassName, 'min-h-11 px-4')}>
@@ -88,6 +89,12 @@ export default function McpPage() {
                   <dt className="font-medium text-stone-950 dark:text-stone-50">«Какие источники прикреплены к записи о рождении Анны?»</dt>
                   <dd className="mt-1 text-sm leading-6">Источники, цитаты и сведения о наличии документов</dd>
                 </div>
+                <div className="py-4">
+                  <dt className="font-medium text-stone-950 dark:text-stone-50">«Как называлось это село в год рождения Анны?»</dt>
+                  <dd className="mt-1 text-sm leading-6">
+                    <a href="#history" className={linkClassName}>Проверка мест и дат в версии {version}</a>
+                  </dd>
+                </div>
               </dl>
             </figure>
           </div>
@@ -95,6 +102,58 @@ export default function McpPage() {
       </header>
 
       <div className="mx-auto max-w-3xl px-5 sm:px-8">
+        <section id="history" aria-labelledby="history-title" className="scroll-mt-6 space-y-4 wrap-anywhere border-b border-stone-200 py-10 sm:py-12 dark:border-stone-800">
+          <h2 id="history-title" className={sectionTitle}>Как проверить места и даты в {version}</h2>
+          <p className="leading-7">
+            Если сервер уже подключён, попробуйте эти запросы в чате. Замените имена, даты и номера записей на свои.
+            Первые два запроса только читают данные. Для остальных попросите предпросмотр без сохранения.
+          </p>
+          <dl className="space-y-5 leading-7">
+            <div>
+              <dt className={stepTitle}>«Покажи все названия села из записи о рождении Анны и годы, когда они использовались»</dt>
+              <dd className="mt-2">
+                Агент найдёт в карточке места связанные названия и периоды, которые уже есть в базе.
+                Если связь отсутствует, для её подтверждения понадобятся исторические источники.
+              </dd>
+            </div>
+            <div>
+              <dt className={stepTitle}>«Найди события, для которых название села или уезда не подходит по дате. Сколько привязок не удалось проверить?»</dt>
+              <dd className="mt-2">
+                <code>audit_place_periods</code> проверяет само место и всю цепочку родительских мест.
+                Он сравнивает даты в одном календаре. Каждое расхождение стоит сверить с источником.
+              </dd>
+            </div>
+            <div>
+              <dt className={stepTitle}>«Свяжи карточки № 42 и 73 как два названия одного села. Для № 42 укажи период с 1805 по 1917 год. Покажи изменения»</dt>
+              <dd className="mt-2">
+                В <code>preview_place_history</code> можно задать группу названий и период для каждого из них.
+                Укажите всех участников группы и обе границы периода, если хотите сохранить обе. Новый период заменяет прежний целиком.
+              </dd>
+            </div>
+            <div>
+              <dt className={stepTitle}>«Перенеси только событие № 110 из места № 42 в № 73. Сначала покажи результат»</dt>
+              <dd className="mt-2">
+                <code>preview_place_merge</code> сохраняет обе карточки. Попросите агента явно перечислить нужные привязки в <code>references</code>.
+                Без этого списка он перенесёт все прямые привязки, включая места жительства и документы. Даты сами по себе выбор не ограничивают.
+              </dd>
+            </div>
+            <div>
+              <dt className={stepTitle}>«В событии № 123 исправь дату на 29 февраля 1900 года по старому стилю. Покажи исходную дату и календарь»</dt>
+              <dd className="mt-2">
+                Через <code>preview_changes</code> агент исправит полную точную дату события в исходном календаре.
+                Этот день был в юлианском календаре, поэтому пример подходит только для записи по старому стилю.
+                Интервалы и приблизительные даты так изменить нельзя.
+              </dd>
+            </div>
+          </dl>
+          <p className="border-l-2 border-blue-700 pl-4 leading-7 dark:border-blue-400">
+            Для новых правок нужна база ATDB версии 8. Сохраняйте каждый проверенный результат в отдельный файл через <code>export_atdb_copy</code>.
+            Следующий успешный предпросмотр заменяет предыдущий. Совместимость правок истории мест с «Древом Жизни 6» пока не проверена. Чтобы продолжить с сохранёнными правками, проверьте файл в «Древе Жизни»,
+            закройте его, подключите эту копию и перезапустите клиент.
+          </p>
+          <a className={cn(linkClassName, 'inline-block')} href={`${repository}/blob/${version}/docs/tools.md`}>Все 14 инструментов и примеры запросов</a>
+        </section>
+
         <section id="agent" aria-labelledby="agent-title" className="scroll-mt-6 space-y-4 py-10 sm:py-12">
           <h2 id="agent-title" className={sectionTitle}>Поручите настройку ИИ-агенту</h2>
           <p className="leading-7">
@@ -116,10 +175,10 @@ export default function McpPage() {
             <li className="space-y-3 pl-2">
               <h3 className={stepTitle}>Проверьте программы</h3>
               <p className="leading-7">
-                Установите <a href="https://git-scm.com/install/" className={linkClassName}>Git</a>, выберите версию 22 на странице загрузки{' '}
+                Установите <a href="https://git-scm.com/install/" className={linkClassName}>Git</a>, выберите версию 22 или новее на странице загрузки{' '}
                 <a href="https://nodejs.org/en/download" className={linkClassName}>Node.js</a> и установите{' '}
                 <a href="https://developers.openai.com/codex/cli" className={linkClassName}>Codex CLI</a>, если будете подключать через команду ниже.
-                Откройте новый терминал и проверьте версии. Node.js должен показать <code>v22.x.x</code>, npm — <code>10.x.x</code>.
+                Откройте новый терминал и проверьте версии. Убедитесь, что все три команды выводят номера версий.
               </p>
               <CodeBlock>{'git --version\nnode --version\nnpm --version'}</CodeBlock>
               <p className="text-sm leading-6">
@@ -127,15 +186,18 @@ export default function McpPage() {
               </p>
             </li>
             <li className="space-y-3 pl-2">
-              <h3 className={stepTitle}>Скачайте GeneoTools из репозитория</h3>
-              <p className="leading-7">Откройте терминал в папке, где хотите хранить GeneoTools, и выполните команды по очереди.</p>
-              <CodeBlock>{`git clone ${repository}.git\ncd geneotools\ngit ls-files mcp/server.ts`}</CodeBlock>
+              <h3 className={stepTitle}>Скачайте GeneoTools MCP {version}</h3>
+              <p className="leading-7">Откройте терминал в папке, где хотите хранить сервер, и выполните команды по очереди.</p>
+              <CodeBlock>{`git clone --branch ${version} ${repository}.git
+cd geneotools-mcp
+npm ci
+pwd`}</CodeBlock>
+              <p className="leading-7">Команда <code>pwd</code> покажет полный путь к папке сервера. Он понадобится при подключении.</p>
               <p className="leading-7">
-                Если последняя команда выводит <code>mcp/server.ts</code>, установите зависимости. Пустой вывод означает, что в скачанной версии нет MCP.
-                В этом случае потребуется ветка или локальная копия с сервером.
+                <strong>Если у вас уже есть GeneoTools MCP,</strong> скачайте новую версию в другую папку.
+                В настройках подключения <code>geneotools</code> замените первые два пути на новые, а путь к копии дерева оставьте прежним.
+                Перезапустите клиент и перейдите к проверке подключения.
               </p>
-              <CodeBlock>{'npm ci\npwd'}</CodeBlock>
-              <p className="leading-7">Команда <code>pwd</code> покажет полный путь к папке GeneoTools. Он понадобится при подключении.</p>
             </li>
             <li className="space-y-3 pl-2">
               <h3 className={stepTitle}>Подготовьте копию дерева</h3>
@@ -148,7 +210,7 @@ export default function McpPage() {
             <li className="space-y-3 pl-2">
               <h3 className={stepTitle}>Подключите сервер к агенту</h3>
               <p className="leading-7">
-                Замените <code>C:/projects/geneotools</code> в первых двух аргументах на путь к папке GeneoTools, а третий аргумент — на полный путь к копии дерева.
+                Замените <code>C:/projects/geneotools-mcp</code> в первых двух аргументах на путь к папке сервера, а третий аргумент — на полный путь к копии дерева.
                 Оставьте кавычки вокруг путей, чтобы сработали имена с пробелами. В macOS и Linux используйте пути от <code>/</code>.
               </p>
               <CodeBlock>{codexCommand}</CodeBlock>
@@ -175,10 +237,10 @@ export default function McpPage() {
               <h3 className={stepTitle}>Проверьте подключение в чате</h3>
               <p className="leading-7">Отправьте агенту первый запрос. Можно заменить фамилию на известную вам.</p>
               <blockquote className="border-l-2 border-blue-700 pl-4 leading-7 text-stone-950 dark:border-blue-400 dark:text-stone-50">
-                Используй GeneoTools MCP и найди до трёх персон по фамилии Иванов. Если совпадений нет, так и скажи.
+                Проверь, доступен ли в GeneoTools MCP инструмент audit_place_periods. Затем найди до трёх персон по фамилии Иванов. Если совпадений нет, так и скажи.
               </blockquote>
               <p className="leading-7">
-                Пустой результат без ошибки означает, что сервер читает базу. Если инструмент недоступен, проверьте, что клиент запущен на том же компьютере,
+                Пустой результат поиска без ошибки означает, что сервер читает базу. Если поиск работает, но нет <code>audit_place_periods</code>, проверьте путь к новой версии сервера. Если инструмент недоступен, проверьте, что клиент запущен на том же компьютере,
                 что и база. Если клиент не находит <code>node</code>, укажите полный путь к исполняемому файлу Node.js вместо команды <code>node</code>.
                 Если сервер сообщает о блокировке, закройте базу в «Древе Жизни», сделайте свежую копию и перезапустите клиент.
               </p>
@@ -196,7 +258,7 @@ export default function McpPage() {
             Ответы инструментов получает MCP-клиент. Если он работает с облачной моделью, найденные сведения могут попасть в контекст этой модели.
           </p>
           <ul className="flex flex-wrap gap-x-5 gap-y-2">
-            <li><a href={repository} className={linkClassName}>Репозиторий GeneoTools</a></li>
+            <li><a href={repository} className={linkClassName}>Репозиторий GeneoTools MCP</a></li>
             <li><a href="https://developers.openai.com/codex/mcp" className={linkClassName}>Настройки MCP в Codex</a></li>
             <li><a href="https://modelcontextprotocol.io/docs/getting-started/intro" className={linkClassName}>О протоколе MCP</a></li>
           </ul>
